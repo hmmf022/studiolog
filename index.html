@@ -1,0 +1,1023 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Studio Log Viewer</title>
+<style>
+  :root {
+    --font: "Google Sans", "Segoe UI", Roboto, "Helvetica Neue", Arial,
+            "Noto Sans JP", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif;
+    --mono: "Roboto Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  }
+  :root[data-theme="dark"] {
+    --bg: #131314;
+    --bg-elev: #1e1f20;
+    --bg-elev2: #282a2c;
+    --header-bg: #1e1f20;
+    --text: #e3e3e3;
+    --text-dim: #9aa0a6;
+    --text-faint: #7c8085;
+    --border: #333537;
+    --accent: #a8c7fa;
+    --accent-bg: #1f3760;
+    --user-bubble: #2d2f31;
+    --thought-bg: #1b1c1d;
+    --thought-border: #444746;
+    --code-bg: #0f1011;
+    --chip-bg: #2d2f31;
+    --link: #a8c7fa;
+    --sparkle-a: #87a9ff;
+    --sparkle-b: #c58bf2;
+    --danger: #f28b82;
+    --drop-overlay: rgba(31,55,96,.55);
+  }
+  :root[data-theme="light"] {
+    --bg: #ffffff;
+    --bg-elev: #f0f4f9;
+    --bg-elev2: #e9eef6;
+    --header-bg: #f8fafd;
+    --text: #1f1f1f;
+    --text-dim: #5f6368;
+    --text-faint: #80868b;
+    --border: #dde3ea;
+    --accent: #0b57d0;
+    --accent-bg: #d3e3fd;
+    --user-bubble: #e9eef6;
+    --thought-bg: #f4f7fb;
+    --thought-border: #c5cbd3;
+    --code-bg: #f1f3f4;
+    --chip-bg: #e9eef6;
+    --link: #0b57d0;
+    --sparkle-a: #4285f4;
+    --sparkle-b: #a142f4;
+    --danger: #c5221f;
+    --drop-overlay: rgba(211,227,253,.6);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 20px;
+    background: var(--header-bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .logo-dot {
+    width: 26px; height: 26px; flex: 0 0 auto;
+    border-radius: 50%;
+    background: conic-gradient(from 200deg, var(--sparkle-a), var(--sparkle-b), var(--sparkle-a));
+  }
+  .title-wrap { min-width: 0; }
+  .app-title {
+    font-size: 15px; font-weight: 600; line-height: 1.2;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: linear-gradient(90deg, var(--sparkle-a), var(--sparkle-b));
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: transparent;
+  }
+  .app-sub { font-size: 11px; color: var(--text-dim); }
+  .spacer { flex: 1 1 auto; }
+  .btn {
+    font-family: var(--font); font-size: 13px;
+    color: var(--text); background: var(--bg-elev2);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 7px 14px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    transition: background .15s;
+  }
+  .btn:hover { background: var(--border); }
+  .btn.primary { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+  .icon-btn {
+    width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%;
+  }
+
+  /* ---------- Stats bar ---------- */
+  .stats {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    padding: 10px 20px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+  }
+  .stats.hidden { display: none; }
+  .stat {
+    display: flex; flex-direction: column; gap: 1px;
+    background: var(--chip-bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 6px 12px; min-width: 88px;
+  }
+  .stat .k { font-size: 10px; letter-spacing: .3px; text-transform: uppercase; color: var(--text-dim); }
+  .stat .v { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 11px; font-weight: 400; color: var(--text-dim); }
+  .stat.total { border-color: var(--accent); }
+  .stat.total .v { color: var(--accent); }
+  .stat.seg-user  { border-left: 3px solid #7cb342; }
+  .stat.seg-think { border-left: 3px solid #c58bf2; }
+  .stat.seg-out   { border-left: 3px solid var(--sparkle-a); }
+  .stat.seg-time  { border-left: 3px solid #f5a623; }
+
+  /* ---------- 2-panel layout ---------- */
+  .content { flex: 1 1 auto; display: flex; min-height: 0; }
+  .main-panel { flex: 1 1 auto; overflow-y: auto; min-width: 0; }
+
+  /* ---------- Chat ---------- */
+  .chat {
+    max-width: 820px; margin: 0 auto; padding: 20px 24px 120px;
+  }
+  .turn { padding: 18px 0; }
+  .body { min-width: 0; }
+  .role-line { display: flex; align-items: baseline; gap: 8px; margin-bottom: 10px; }
+  .role-name { font-size: 13px; font-weight: 600; color: var(--text-dim); }
+  .role-meta { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+
+  .user-text { white-space: pre-wrap; word-break: break-word; line-height: 1.7; font-size: 15px; }
+
+  /* ---------- Thoughts (2-tier, AI Studio style) ---------- */
+  .thoughts {
+    border: 1px solid var(--thought-border);
+    background: var(--thought-bg);
+    border-radius: 12px;
+    margin: 2px 0 16px;
+    overflow: hidden;
+  }
+  .thoughts summary {
+    list-style: none; cursor: pointer; display: block; padding: 0;
+    user-select: none;
+  }
+  .thoughts summary::-webkit-details-marker { display: none; }
+  .th-head {
+    display: flex; align-items: center; gap: 8px;
+    padding: 11px 14px; font-size: 14px; font-weight: 500; color: var(--text);
+  }
+  .th-head .spark { color: var(--sparkle-a); font-size: 15px; }
+  .th-head .th-meta {
+    margin-left: auto; font-size: 11px; font-weight: 400;
+    color: var(--text-faint); font-variant-numeric: tabular-nums;
+  }
+  .th-toggle {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 9px 14px; font-size: 13px; color: var(--text-dim);
+    border-top: 1px solid var(--thought-border);
+  }
+  .th-toggle .caret { transition: transform .15s; font-size: 12px; }
+  .thoughts[open] .th-toggle .caret { transform: rotate(180deg); }
+  .th-label::after { content: "Expand to view model thoughts"; }
+  .thoughts[open] .th-label::after { content: "Collapse"; }
+  .thoughts .thought-inner {
+    padding: 8px 16px 14px;
+    border-top: 1px solid var(--thought-border);
+    font-size: 13.5px; color: var(--text-dim); line-height: 1.65;
+  }
+  .thought-part + .thought-part { margin-top: 12px; }
+  .thought-part h4 {
+    margin: 8px 0 4px; font-size: 13px; font-weight: 600; color: var(--text);
+  }
+  .thought-part p { margin: 4px 0; }
+
+  /* ---------- Settings panel (Run settings) ---------- */
+  .settings-panel {
+    flex: 0 0 320px; width: 320px;
+    overflow-y: auto;
+    border-left: 1px solid var(--border);
+    background: var(--bg-elev);
+    padding: 16px 18px 60px;
+  }
+  .settings-panel.hidden { display: none; }
+  .settings-title {
+    font-size: 15px; font-weight: 600; margin-bottom: 14px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .settings-section { margin-bottom: 18px; }
+  .settings-h {
+    font-size: 11px; letter-spacing: .4px; text-transform: uppercase;
+    color: var(--text-dim); margin-bottom: 8px; font-weight: 600;
+  }
+  .set-row {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+    padding: 7px 0; border-bottom: 1px solid var(--border); font-size: 13px;
+  }
+  .set-row:last-child { border-bottom: none; }
+  .set-row .rk { color: var(--text-dim); }
+  .set-row .rv { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+  .sys-box {
+    background: var(--code-bg); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 12px;
+    font-size: 13px; line-height: 1.6; color: var(--text);
+    white-space: pre-wrap; word-break: break-word;
+    max-height: 260px; overflow-y: auto;
+  }
+  .settings-empty { font-size: 13px; color: var(--text-faint); font-style: italic; }
+  .tool-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tool-badge {
+    font-size: 12px; color: var(--accent); background: var(--accent-bg);
+    border-radius: 999px; padding: 4px 10px;
+  }
+  .settings-toggle-btn.active { background: var(--accent-bg); color: var(--accent); border-color: transparent; }
+
+  @media (max-width: 900px) {
+    .settings-panel {
+      position: fixed; top: 57px; right: 0; bottom: 0;
+      width: min(340px, 88vw); flex-basis: auto;
+      z-index: 50; box-shadow: -6px 0 24px rgba(0,0,0,.3);
+    }
+  }
+
+  /* ---------- Markdown content ---------- */
+  .md { line-height: 1.7; font-size: 15px; word-break: break-word; }
+  .md h1, .md h2, .md h3, .md h4, .md h5, .md h6 {
+    line-height: 1.3; margin: 1.2em 0 .5em; font-weight: 600;
+  }
+  .md h1 { font-size: 1.5em; } .md h2 { font-size: 1.3em; }
+  .md h3 { font-size: 1.15em; } .md h4 { font-size: 1.02em; }
+  .md p { margin: .6em 0; }
+  .md ul, .md ol { margin: .5em 0; padding-left: 1.5em; }
+  .md li { margin: .25em 0; }
+  .md li > ul, .md li > ol { margin: .25em 0; }
+  .md hr { border: none; border-top: 1px solid var(--border); margin: 1.4em 0; }
+  .md a { color: var(--link); text-decoration: none; }
+  .md a:hover { text-decoration: underline; }
+  .md code {
+    font-family: var(--mono); font-size: .88em;
+    background: var(--code-bg); padding: .12em .4em; border-radius: 5px;
+  }
+  .md pre {
+    background: var(--code-bg); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 14px; overflow-x: auto; margin: .8em 0;
+  }
+  .md pre code { background: none; padding: 0; font-size: .86em; line-height: 1.5; }
+  .md strong { font-weight: 600; }
+  .md blockquote {
+    margin: .6em 0; padding: .2em 0 .2em 1em;
+    border-left: 3px solid var(--border); color: var(--text-dim);
+  }
+  .md table { border-collapse: collapse; margin: .8em 0; width: auto; display: block; overflow-x: auto; }
+  .md th, .md td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+  .md th { background: var(--bg-elev2); }
+
+  /* ---------- Empty state ---------- */
+  .empty {
+    max-width: 560px; margin: 8vh auto; text-align: center;
+    padding: 48px 28px;
+    border: 2px dashed var(--border); border-radius: 20px;
+    color: var(--text-dim);
+  }
+  .empty .big { font-size: 46px; margin-bottom: 8px; }
+  .empty h2 { color: var(--text); font-weight: 500; font-size: 20px; margin: 8px 0; }
+  .empty p { font-size: 14px; line-height: 1.6; margin: 6px 0; }
+  .empty .hint { font-size: 12px; color: var(--text-faint); margin-top: 18px; }
+  .empty.hidden { display: none; }
+
+  /* ---------- Nav bar (jump to user prompts, bottom-center pagination) ---------- */
+  .nav-bar {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 8px; z-index: 40;
+    background: var(--bg-elev2); border: 1px solid var(--border);
+    border-radius: 999px; padding: 7px 10px;
+    box-shadow: 0 4px 20px rgba(0,0,0,.3);
+    transition: opacity .35s ease;
+  }
+  .nav-bar.hidden { display: none; }
+  .nav-bar.idle { opacity: .22; }
+  .nav-bar.idle:hover { opacity: 1; }
+  .nav-arrow {
+    width: 26px; height: 26px; padding: 0; border: none; background: transparent;
+    color: var(--text-dim); font-size: 18px; line-height: 1; border-radius: 50%;
+    cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: background .12s, color .12s;
+  }
+  .nav-arrow:hover:not(:disabled) { color: var(--accent); background: var(--border); }
+  .nav-arrow:disabled { opacity: .3; cursor: default; }
+  .nav-segs {
+    display: flex; align-items: center; gap: 6px; padding: 0 2px;
+  }
+  .nav-seg {
+    position: relative; flex: 0 0 auto;
+    width: 4px; height: 18px; padding: 0; border: none; border-radius: 2px;
+    background: var(--text-faint); cursor: pointer;
+    transition: height .15s, background .15s;
+  }
+  .nav-seg:hover { background: var(--accent); }
+  .nav-seg.active { height: 28px; background: var(--accent); }
+  .nav-tip {
+    position: absolute; bottom: 150%; left: 50%; transform: translateX(-50%);
+    background: var(--bg-elev2); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; font-size: 12px; line-height: 1.4;
+    white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis;
+    opacity: 0; pointer-events: none; transition: opacity .12s;
+    box-shadow: 0 3px 12px rgba(0,0,0,.25);
+  }
+  .nav-seg:hover .nav-tip { opacity: 1; }
+
+  /* ---------- Drop overlay ---------- */
+  #drop {
+    position: fixed; inset: 0; z-index: 100;
+    background: var(--drop-overlay);
+    backdrop-filter: blur(2px);
+    display: none; align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  #drop.show { display: flex; }
+  #drop .card {
+    background: var(--bg-elev); border: 2px dashed var(--accent);
+    border-radius: 20px; padding: 40px 60px; font-size: 18px; color: var(--text);
+  }
+
+  /* ---------- Toast ---------- */
+  #toast {
+    position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+    background: var(--danger); color: #201a19;
+    padding: 12px 20px; border-radius: 10px; font-size: 14px; font-weight: 500;
+    box-shadow: 0 4px 20px rgba(0,0,0,.35);
+    opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 200;
+    max-width: 90vw;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo-dot"></div>
+      <div class="title-wrap">
+        <div class="app-title" id="appTitle">AI Studio Log Viewer</div>
+        <div class="app-sub" id="appSub">Google AI Studio ログビューア</div>
+      </div>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn primary" id="openBtn">ログを開く</button>
+    <button class="btn settings-toggle-btn" id="settingsBtn" title="Run settings" style="display:none">設定</button>
+    <button class="btn" id="themeBtn" title="テーマ切替">夜</button>
+    <input type="file" id="fileInput" accept=".json,application/json,*/*" hidden>
+  </header>
+
+  <div class="content">
+    <main class="main-panel">
+      <div class="stats hidden" id="stats"></div>
+      <div class="chat" id="chat">
+        <div class="empty" id="empty">
+          <h2>ログファイルを開いてください</h2>
+          <p>Google AI Studio でエクスポートしたチャットログ（JSON）を<br>読み込むと、AI Studio の画面のように表示します。</p>
+          <p><button class="btn primary" id="openBtn2">ログを開く</button></p>
+          <div class="hint">またはこのウィンドウにファイルをドラッグ＆ドロップ</div>
+        </div>
+      </div>
+    </main>
+    <aside class="settings-panel hidden" id="settings"></aside>
+  </div>
+
+  <nav id="navBar" class="nav-bar hidden" aria-label="ユーザープロンプトへジャンプ">
+    <button class="nav-arrow" id="navPrev" type="button" aria-label="前のプロンプト">‹</button>
+    <div class="nav-segs" id="navSegs"></div>
+    <button class="nav-arrow" id="navNext" type="button" aria-label="次のプロンプト">›</button>
+  </nav>
+  <div id="drop"><div class="card">📥 ここにログファイルをドロップ</div></div>
+  <div id="toast"></div>
+
+<script>
+"use strict";
+
+/* ============================================================
+ *  Minimal Markdown renderer (dependency-free, HTML-escaped)
+ * ============================================================ */
+function escapeHtml(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+}
+
+// Inline: code, bold, italic, links, strikethrough. Input is raw text.
+function renderInline(text) {
+  const codes = [];
+  // extract inline code first so its contents aren't further processed
+  let s = text.replace(/`([^`]+?)`/g, (m, c) => {
+    codes.push("<code>" + escapeHtml(c) + "</code>");
+    return " " + (codes.length - 1) + " ";
+  });
+  s = escapeHtml(s);
+  // links [text](url)
+  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, url) => {
+    const safe = /^(https?:|mailto:|#|\/)/i.test(url) ? url : "#";
+    return '<a href="' + escapeHtml(safe) + '" target="_blank" rel="noopener noreferrer">' + t + "</a>";
+  });
+  s = s.replace(/\*\*([^*]+?)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/__([^_]+?)__/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, "$1<em>$2</em>");
+  s = s.replace(/(^|[^_])_([^_\n]+?)_(?!_)/g, "$1<em>$2</em>");
+  s = s.replace(/~~([^~]+?)~~/g, "<del>$1</del>");
+  // restore inline code
+  s = s.replace(/ (\d+) /g, (m, i) => codes[+i]);
+  return s;
+}
+
+function renderMarkdown(src) {
+  const lines = src.replace(/\r\n/g, "\n").split("\n");
+  let html = "";
+  let i = 0;
+  // list stack: array of {type:'ul'|'ol', indent:number}
+  let listStack = [];
+  let para = [];
+
+  function closeLists(toIndent) {
+    while (listStack.length && listStack[listStack.length - 1].indent >= toIndent) {
+      html += "</li></" + listStack.pop().type + ">";
+    }
+  }
+  function closeAllLists() {
+    while (listStack.length) html += "</li></" + listStack.pop().type + ">";
+  }
+  function flushPara() {
+    if (para.length) {
+      html += "<p>" + renderInline(para.join(" ")) + "</p>";
+      para = [];
+    }
+  }
+
+  while (i < lines.length) {
+    let line = lines[i];
+
+    // fenced code block
+    const fence = line.match(/^\s*```(.*)$/);
+    if (fence) {
+      flushPara(); closeAllLists();
+      const lang = fence[1].trim();
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^\s*```/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++; // skip closing fence
+      html += '<pre><code' + (lang ? ' class="lang-' + escapeHtml(lang) + '"' : '') + '>'
+            + escapeHtml(buf.join("\n")) + "</code></pre>";
+      continue;
+    }
+
+    // blank line
+    if (/^\s*$/.test(line)) { flushPara(); closeAllLists(); i++; continue; }
+
+    // horizontal rule
+    if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(line)) {
+      flushPara(); closeAllLists(); html += "<hr>"; i++; continue;
+    }
+
+    // heading
+    const h = line.match(/^\s*(#{1,6})\s+(.*)$/);
+    if (h) {
+      flushPara(); closeAllLists();
+      const lvl = h[1].length;
+      html += "<h" + lvl + ">" + renderInline(h[2].trim()) + "</h" + lvl + ">";
+      i++; continue;
+    }
+
+    // blockquote
+    const bq = line.match(/^\s*>\s?(.*)$/);
+    if (bq) {
+      flushPara(); closeAllLists();
+      const buf = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        buf.push(lines[i].replace(/^\s*>\s?/, "")); i++;
+      }
+      html += "<blockquote>" + renderMarkdown(buf.join("\n")) + "</blockquote>";
+      continue;
+    }
+
+    // list item (ordered / unordered)
+    const li = line.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+    if (li) {
+      flushPara();
+      const indent = li[1].replace(/\t/g, "    ").length;
+      const ordered = /\d/.test(li[2]);
+      const type = ordered ? "ol" : "ul";
+      const top = listStack[listStack.length - 1];
+      if (!top || indent > top.indent) {
+        html += "<" + type + ">";
+        listStack.push({ type: type, indent: indent });
+      } else {
+        closeLists(indent + 1);
+        const cur = listStack[listStack.length - 1];
+        if (!cur || cur.indent < indent) {
+          html += "<" + type + ">";
+          listStack.push({ type: type, indent: indent });
+        } else {
+          html += "</li>";
+        }
+      }
+      html += "<li>" + renderInline(li[3]);
+      i++; continue;
+    }
+
+    // paragraph text
+    para.push(line.trim());
+    i++;
+  }
+  flushPara(); closeAllLists();
+  return html;
+}
+
+/* ============================================================
+ *  Helpers
+ * ============================================================ */
+function fmtNum(n) { return (n || 0).toLocaleString("en-US"); }
+
+function fmtDuration(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + "s";
+  const m = Math.floor(sec / 60), s = sec % 60;
+  if (m < 60) return m + "m " + s + "s";
+  const h = Math.floor(m / 60);
+  return h + "h " + (m % 60) + "m " + s + "s";
+}
+
+function parseTime(t) {
+  if (!t) return null;
+  const d = new Date(t);
+  return isNaN(d.getTime()) ? null : d.getTime();
+}
+
+function chunkText(chunk) {
+  if (chunk.parts && chunk.parts.length) {
+    return chunk.parts.map(p => p.text || "").join("");
+  }
+  return chunk.text || "";
+}
+
+// Extract text from a systemInstruction-like object ({text} | {parts:[{text}]} | string).
+function extractText(obj) {
+  if (!obj) return "";
+  if (typeof obj === "string") return obj;
+  if (Array.isArray(obj.parts) && obj.parts.length) return obj.parts.map(p => p.text || "").join("");
+  if (typeof obj.text === "string") return obj.text;
+  return "";
+}
+
+// Format a runSettings numeric value (keep small decimals as-is, group large ints).
+function numStr(n) {
+  if (n == null) return null;
+  if (typeof n === "number") return n.toLocaleString("en-US");
+  return String(n);
+}
+
+function fmtThinkingLevel(v) {
+  if (!v) return null;
+  return String(v).replace(/^THINKING_/, "").toLowerCase().replace(/^./, c => c.toUpperCase());
+}
+
+/* ============================================================
+ *  Normalize log into ordered turns
+ * ============================================================ */
+function normalize(data) {
+  const chunks = (data.chunkedPrompt && data.chunkedPrompt.chunks) || [];
+  const turns = [];
+  const stats = {
+    userTokens: 0, thinkTokens: 0, outputTokens: 0,
+    userCount: 0, modelCount: 0,
+    thinkSeconds: 0,
+    firstTime: null, lastTime: null
+  };
+
+  for (let idx = 0; idx < chunks.length; idx++) {
+    const c = chunks[idx];
+    const t = parseTime(c.createTime);
+    if (t != null) {
+      if (stats.firstTime == null || t < stats.firstTime) stats.firstTime = t;
+      if (stats.lastTime == null || t > stats.lastTime) stats.lastTime = t;
+    }
+    const tok = c.tokenCount || 0;
+
+    if (c.role === "user") {
+      stats.userTokens += tok; stats.userCount++;
+      turns.push({ kind: "user", text: chunkText(c), tokens: tok, time: c.createTime });
+    } else if (c.role === "model" && c.isThought) {
+      stats.thinkTokens += tok;
+      // find the following response chunk to compute thinking duration
+      let respTime = null;
+      for (let j = idx + 1; j < chunks.length; j++) {
+        if (chunks[j].role === "model" && !chunks[j].isThought) { respTime = parseTime(chunks[j].createTime); break; }
+        if (chunks[j].role === "user") break;
+      }
+      const startT = parseTime(c.createTime);
+      let dur = null;
+      if (respTime != null && startT != null) { dur = (respTime - startT) / 1000; stats.thinkSeconds += dur; }
+      turns.push({ kind: "thought", parts: (c.parts || []).filter(p => p.text), tokens: tok, duration: dur });
+    } else if (c.role === "model") {
+      stats.outputTokens += tok; stats.modelCount++;
+      turns.push({ kind: "model", text: chunkText(c), tokens: tok, time: c.createTime, finishReason: c.finishReason });
+    }
+  }
+
+  stats.totalTokens = stats.userTokens + stats.thinkTokens + stats.outputTokens;
+  stats.totalSeconds = (stats.firstTime != null && stats.lastTime != null)
+    ? (stats.lastTime - stats.firstTime) / 1000 : 0;
+
+  const model = (data.runSettings && data.runSettings.model || "").replace(/^models\//, "");
+  return {
+    turns, stats, model,
+    runSettings: data.runSettings || {},
+    systemInstruction: extractText(data.systemInstruction)
+  };
+}
+
+/* ============================================================
+ *  Rendering
+ * ============================================================ */
+function el(tag, cls, html) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (html != null) e.innerHTML = html;
+  return e;
+}
+
+function renderStats(s) {
+  const stats = document.getElementById("stats");
+  stats.innerHTML = "";
+  const items = [
+    { cls: "seg-user",  k: "User トークン",   v: fmtNum(s.userTokens) },
+    { cls: "seg-think", k: "Thinking トークン", v: fmtNum(s.thinkTokens) },
+    { cls: "seg-out",   k: "Output トークン",  v: fmtNum(s.outputTokens) },
+    { cls: "total",     k: "合計 トークン",    v: fmtNum(s.totalTokens) },
+    { cls: "seg-time",  k: "所要時間",         v: fmtDuration(s.totalSeconds), sub: "思考計 " + fmtDuration(s.thinkSeconds) },
+  ];
+  for (const it of items) {
+    const box = el("div", "stat " + it.cls);
+    box.appendChild(el("span", "k", it.k));
+    box.appendChild(el("span", "v", it.v + (it.sub ? " <small>" + it.sub + "</small>" : "")));
+    stats.appendChild(box);
+  }
+  stats.classList.remove("hidden");
+}
+
+function renderThought(turn) {
+  const det = el("details", "thoughts");
+  const sum = el("summary");
+  const meta = [];
+  if (turn.duration != null) meta.push("thought for " + fmtDuration(turn.duration));
+  if (turn.tokens) meta.push(fmtNum(turn.tokens) + " tokens");
+  sum.innerHTML =
+    '<div class="th-head">' +
+      '<span class="spark">✦</span><span>Thoughts</span>' +
+      (meta.length ? '<span class="th-meta">· ' + meta.join(" · ") + '</span>' : '') +
+    '</div>' +
+    '<div class="th-toggle"><span class="th-label"></span><span class="caret">⌄</span></div>';
+  det.appendChild(sum);
+
+  const inner = el("div", "thought-inner");
+  for (const p of turn.parts) {
+    const pt = el("div", "thought-part");
+    // each thought part looks like: **Header**\n\n body...
+    const m = p.text.match(/^\s*\*\*(.+?)\*\*\s*([\s\S]*)$/);
+    if (m) {
+      pt.appendChild(el("h4", null, escapeHtml(m[1].trim())));
+      const body = m[2].trim();
+      if (body) pt.innerHTML += renderMarkdown(body);
+    } else {
+      pt.innerHTML = renderMarkdown(p.text);
+    }
+    inner.appendChild(pt);
+  }
+  det.appendChild(inner);
+  return det;
+}
+
+/* ---------- Run settings panel ---------- */
+function renderSettings(model, rs, systemInstruction) {
+  const panel = document.getElementById("settings");
+  panel.innerHTML = "";
+  panel.appendChild(el("div", "settings-title", 'Run settings'));
+
+  // System instructions
+  const sysSec = el("div", "settings-section");
+  sysSec.appendChild(el("div", "settings-h", "System instructions"));
+  if (systemInstruction && systemInstruction.trim()) {
+    const box = el("div", "sys-box");
+    box.textContent = systemInstruction;
+    sysSec.appendChild(box);
+  } else {
+    sysSec.appendChild(el("div", "settings-empty", "(なし)"));
+  }
+  panel.appendChild(sysSec);
+
+  // Model
+  const modelSec = el("div", "settings-section");
+  modelSec.appendChild(el("div", "settings-h", "Model"));
+  modelSec.appendChild(row("Model", model || "—"));
+  panel.appendChild(modelSec);
+
+  // Generation parameters
+  const paramSec = el("div", "settings-section");
+  paramSec.appendChild(el("div", "settings-h", "Parameters"));
+  const params = [
+    ["Temperature", numStr(rs.temperature)],
+    ["Top P", numStr(rs.topP)],
+    ["Top K", numStr(rs.topK)],
+    ["Max output tokens", numStr(rs.maxOutputTokens)],
+    ["Thinking level", fmtThinkingLevel(rs.thinkingLevel)],
+    ["Thinking budget", rs.thinkingBudget == null ? null : (rs.thinkingBudget < 0 ? "Auto" : numStr(rs.thinkingBudget))],
+  ];
+  let anyParam = false;
+  for (const [k, v] of params) {
+    if (v == null || v === "") continue;
+    paramSec.appendChild(row(k, v));
+    anyParam = true;
+  }
+  if (anyParam) panel.appendChild(paramSec);
+
+  // Tools
+  const tools = [];
+  if (rs.enableSearchAsATool) tools.push("Grounding with Google Search");
+  if (rs.enableCodeExecution) tools.push("Code execution");
+  if (rs.enableBrowseAsATool) tools.push("Browse");
+  if (rs.enableImageSearch) tools.push("Image search");
+  if (rs.enableGoogleMaps) tools.push("Google Maps");
+  const toolSec = el("div", "settings-section");
+  toolSec.appendChild(el("div", "settings-h", "Tools"));
+  if (tools.length) {
+    const badges = el("div", "tool-badges");
+    for (const t of tools) badges.appendChild(el("span", "tool-badge", escapeHtml(t)));
+    toolSec.appendChild(badges);
+  } else {
+    toolSec.appendChild(el("div", "settings-empty", "(なし)"));
+  }
+  panel.appendChild(toolSec);
+
+  // Safety settings
+  if (Array.isArray(rs.safetySettings) && rs.safetySettings.length) {
+    const safeSec = el("div", "settings-section");
+    safeSec.appendChild(el("div", "settings-h", "Safety settings"));
+    for (const s of rs.safetySettings) {
+      const cat = String(s.category || "").replace(/^HARM_CATEGORY_/, "").replace(/_/g, " ")
+        .toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+      safeSec.appendChild(row(cat, s.threshold || "—"));
+    }
+    panel.appendChild(safeSec);
+  }
+}
+
+function row(k, v) {
+  const r = el("div", "set-row");
+  r.appendChild(el("span", "rk", escapeHtml(String(k))));
+  r.appendChild(el("span", "rv", escapeHtml(String(v))));
+  return r;
+}
+
+function renderTurns(model, turns) {
+  const chat = document.getElementById("chat");
+  chat.innerHTML = "";
+  const userAnchors = [];
+
+  let i = 0;
+  while (i < turns.length) {
+    const t = turns[i];
+
+    if (t.kind === "user") {
+      const turn = el("div", "turn");
+      turn.id = "u" + userAnchors.length;
+      userAnchors.push({ id: turn.id, text: t.text });
+      const body = el("div", "body");
+      const roleLine = el("div", "role-line");
+      roleLine.appendChild(el("span", "role-name", "User"));
+      roleLine.appendChild(el("span", "role-meta", fmtNum(t.tokens) + " tokens"));
+      body.appendChild(roleLine);
+      body.appendChild(el("div", "user-text", escapeHtml(t.text)));
+      turn.appendChild(body);
+      chat.appendChild(turn);
+      i++;
+      continue;
+    }
+
+    // model group: optional thought turn(s) + response turn
+    if (t.kind === "thought" || t.kind === "model") {
+      const turn = el("div", "turn");
+      const body = el("div", "body");
+      const roleLine = el("div", "role-line");
+      roleLine.appendChild(el("span", "role-name", model || "Model"));
+      body.appendChild(roleLine);
+
+      // consume consecutive thought + model chunks belonging to this response
+      let outTokens = 0;
+      while (i < turns.length && (turns[i].kind === "thought" || turns[i].kind === "model")) {
+        const cur = turns[i];
+        if (cur.kind === "thought") {
+          body.appendChild(renderThought(cur));
+        } else {
+          body.appendChild(el("div", "md", renderMarkdown(cur.text)));
+          outTokens += cur.tokens;
+          i++;
+          break; // one response ends the group
+        }
+        i++;
+      }
+      if (outTokens) roleLine.appendChild(el("span", "role-meta", fmtNum(outTokens) + " tokens"));
+      turn.appendChild(body);
+      chat.appendChild(turn);
+      continue;
+    }
+    i++;
+  }
+
+  renderNavBar(userAnchors);
+}
+
+/* ---------- Nav bar: jump to user prompts (bottom-center pagination) ---------- */
+let navObserver = null;
+const navState = { anchors: [], segs: [], active: 0 };
+
+function renderNavBar(anchors) {
+  const bar = document.getElementById("navBar");
+  const segsWrap = document.getElementById("navSegs");
+  segsWrap.innerHTML = "";
+  if (navObserver) { navObserver.disconnect(); navObserver = null; }
+
+  navState.anchors = anchors;
+  navState.segs = [];
+  navState.active = 0;
+
+  if (!anchors.length) { bar.classList.add("hidden"); return; }
+
+  anchors.forEach((a, idx) => {
+    const label = a.text.replace(/\s+/g, " ").trim();
+    const short = label.length > 30 ? label.slice(0, 30) + "…" : label;
+    const seg = el("button", "nav-seg");
+    seg.type = "button";
+    seg.setAttribute("aria-label", (idx + 1) + ". " + short);
+    const tip = el("span", "nav-tip");
+    tip.textContent = (idx + 1) + ". " + short;
+    seg.appendChild(tip);
+    seg.addEventListener("click", () => jumpTo(idx));
+    segsWrap.appendChild(seg);
+    navState.segs.push(seg);
+  });
+
+  document.getElementById("navPrev").onclick = () => jumpTo(navState.active - 1);
+  document.getElementById("navNext").onclick = () => jumpTo(navState.active + 1);
+
+  bar.classList.remove("hidden");
+  setActive(0);
+  bar.classList.add("idle"); // start faint; activated when pointer enters lower half
+
+  // scroll spy: mark the segment of the user prompt currently near the top
+  const mainPanel = document.querySelector(".main-panel");
+  navObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (e.isIntersecting) {
+        const idx = navState.anchors.findIndex(a => a.id === e.target.id);
+        if (idx >= 0) setActive(idx);
+      }
+    }
+  }, { root: mainPanel, rootMargin: "-8% 0px -80% 0px", threshold: 0 });
+  anchors.forEach(a => {
+    const target = document.getElementById(a.id);
+    if (target) navObserver.observe(target);
+  });
+}
+
+function jumpTo(idx) {
+  idx = Math.max(0, Math.min(navState.anchors.length - 1, idx));
+  const a = navState.anchors[idx];
+  if (!a) return;
+  const target = document.getElementById(a.id);
+  if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+  setActive(idx);
+}
+
+function setActive(idx) {
+  navState.active = idx;
+  navState.segs.forEach((s, i) => s.classList.toggle("active", i === idx));
+  document.getElementById("navPrev").disabled = idx <= 0;
+  document.getElementById("navNext").disabled = idx >= navState.anchors.length - 1;
+}
+
+// Show the nav bar only while the pointer is in the lower half of the screen; keep it faint otherwise.
+function updateNavByPointer(clientY) {
+  const bar = document.getElementById("navBar");
+  if (bar.classList.contains("hidden")) return;
+  const inBottomHalf = clientY != null && clientY >= window.innerHeight / 2;
+  bar.classList.toggle("idle", !inBottomHalf);
+}
+
+/* ============================================================
+ *  Load / UI wiring
+ * ============================================================ */
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.remove("show"), 3500);
+}
+
+function loadData(data, filename) {
+  if (!data || !data.chunkedPrompt || !Array.isArray(data.chunkedPrompt.chunks)) {
+    showToast("AI Studio のログ形式ではありません（chunkedPrompt.chunks が見つかりません）");
+    return;
+  }
+  const norm = normalize(data);
+  const emptyEl = document.getElementById("empty");
+  if (emptyEl) emptyEl.classList.add("hidden");
+
+  // header
+  if (filename) {
+    document.getElementById("appTitle").textContent = filename.replace(/\.json$/i, "");
+    document.getElementById("appSub").textContent = "Google AI Studio ログ";
+  }
+
+  renderStats(norm.stats);
+  renderTurns(norm.model, norm.turns);
+  renderSettings(norm.model, norm.runSettings, norm.systemInstruction);
+
+  // show the settings toggle button; panel stays closed by default
+  document.getElementById("settingsBtn").style.display = "";
+  setSettingsOpen(false);
+
+  document.querySelector(".main-panel").scrollTo({ top: 0 });
+}
+
+/* ---------- Settings panel visibility ---------- */
+function setSettingsOpen(open) {
+  const panel = document.getElementById("settings");
+  const btn = document.getElementById("settingsBtn");
+  panel.classList.toggle("hidden", !open);
+  btn.classList.toggle("active", open);
+}
+
+function readFile(file) {
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const data = JSON.parse(reader.result);
+      loadData(data, file.name);
+    } catch (e) {
+      showToast("JSON の解析に失敗しました: " + e.message);
+    }
+  };
+  reader.onerror = () => showToast("ファイルの読み込みに失敗しました");
+  reader.readAsText(file);
+}
+
+// file input
+const fileInput = document.getElementById("fileInput");
+function openPicker() { fileInput.click(); }
+document.getElementById("openBtn").addEventListener("click", openPicker);
+document.getElementById("openBtn2").addEventListener("click", openPicker);
+
+// settings panel toggle
+document.getElementById("settingsBtn").addEventListener("click", () => {
+  const hidden = document.getElementById("settings").classList.contains("hidden");
+  setSettingsOpen(hidden);
+});
+
+// nav bar: active only while the pointer is in the lower half of the screen
+window.addEventListener("mousemove", e => updateNavByPointer(e.clientY), { passive: true });
+window.addEventListener("mouseleave", () => updateNavByPointer(null), { passive: true });
+fileInput.addEventListener("change", () => { if (fileInput.files[0]) readFile(fileInput.files[0]); fileInput.value = ""; });
+
+// drag & drop
+const drop = document.getElementById("drop");
+let dragDepth = 0;
+window.addEventListener("dragenter", e => { e.preventDefault(); dragDepth++; drop.classList.add("show"); });
+window.addEventListener("dragover", e => { e.preventDefault(); });
+window.addEventListener("dragleave", e => { e.preventDefault(); dragDepth--; if (dragDepth <= 0) { dragDepth = 0; drop.classList.remove("show"); } });
+window.addEventListener("drop", e => {
+  e.preventDefault(); dragDepth = 0; drop.classList.remove("show");
+  const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f) readFile(f);
+});
+
+// theme
+const themeBtn = document.getElementById("themeBtn");
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  themeBtn.textContent = theme === "dark" ? "夜" : "昼";
+  try { localStorage.setItem("ai-studio-theme", theme); } catch (e) {}
+}
+themeBtn.addEventListener("click", () => {
+  const cur = document.documentElement.getAttribute("data-theme");
+  applyTheme(cur === "dark" ? "light" : "dark");
+});
+(function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem("ai-studio-theme"); } catch (e) {}
+  applyTheme(saved || "dark");
+})();
+</script>
+</body>
+</html>
